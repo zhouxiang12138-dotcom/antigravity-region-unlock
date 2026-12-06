@@ -1,4 +1,4 @@
-"""Antigravity Windows x64 v44.9.1 language_server.exe 四处补丁。
+"""Antigravity Windows x64 language_server.exe 四处补丁。
 
 定位不依赖硬编码偏移：先用 pclntab 拿函数入口，再在函数体内按指令特征定位。
 用法:
@@ -43,10 +43,17 @@ def locate(b, info):
     res = {}
     eo, nm = find_func(info, "markAICodeLocationBlocked")
     res["B"] = foff(eo)
-    assert b.data[res["B"]:res["B"] + 4] == bytes.fromhex("493b6610"), "B 入口序言不符"
 
     eo, nm = find_func(info, "isAICodeLocationBlocked")
     res["A"] = foff(eo)
+
+    # 先判是否已经是补丁状态：已打过再跑会命中这里，而不是报"序言不符"这种误导信息
+    if b.data[res["A"]:res["A"] + 4] == bytes.fromhex("31c0c390") or \
+       b.data[res["B"]:res["B"] + 4] == bytes.fromhex("c3909090"):
+        raise SystemExit("该文件已处于补丁状态（A 或 B 已是跳转/ret 字节），无需重复写入。\n"
+                         "要还原原版：python patch_win.py \"<exe>\" --restore")
+
+    assert b.data[res["B"]:res["B"] + 4] == bytes.fromhex("493b6610"), "B 入口序言不符"
     assert b.data[res["A"]:res["A"] + 4] == bytes.fromhex("493b6610"), "A 入口序言不符"
     body = b.data[res["A"]:res["A"] + 0x1400]
     assert bytes.fromhex("0fb68189010000") in body, "A 缺少 [rcx+0x189] 读取"
@@ -82,7 +89,7 @@ def locate(b, info):
     if len(calls) != 1:
         raise SystemExit("GetValidationUrl 调用点命中 %d 个" % len(calls))
     call_off = calls[0]
-    # 调用之后第一处 `test rax,rax; jne rel32` 就是“有 validation_url 即判不合格”的自锁
+    # 调用之后第一处 `test rax,rax; jne rel32` 就是"有 validation_url 即判不合格"的自锁
     sig = bytes.fromhex("4885c00f85")
     hits = []
     for k in range(call_off, call_off + 0x500):
@@ -124,6 +131,16 @@ def pe_checksum(data):
 
 def main():
     path = sys.argv[1]
+
+    # 还原不走 locate：打完补丁后 A/B 已改，locate 会判"非原版"，还原必须最先处理
+    if "--restore" in sys.argv:
+        src = path + ".orig"
+        if not os.path.exists(src):
+            raise SystemExit("找不到备份 %s\n没有备份时只能用安装包覆盖重装该文件。" % src)
+        shutil.copy2(src, path)
+        print("已还原自 " + src)
+        return
+
     b = Binary(path)
     setup(b)
     info = load_funcs(b)
@@ -148,12 +165,6 @@ def main():
         else:
             assert cur == old, "%s 原字节不符: %s" % (key, cur.hex())
             plan.append((off, old, new, label))
-
-    if "--restore" in sys.argv:
-        src = path + ".orig"
-        shutil.copy2(src, path)
-        print("已还原自", src)
-        return
 
     if "--write" not in sys.argv:
         for off, old, new, label in plan:
