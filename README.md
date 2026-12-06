@@ -11,9 +11,11 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 | 应用版本 | 二进制大小 | 状态 | 变更说明 |
 |---|---|---|---|
 | 2.38.0 | 219,926,168 B | 已验证 | [docs/CHANGELOG-antigravity-2.38.0.md](docs/CHANGELOG-antigravity-2.38.0.md) |
-| 2.37.0 | 215,160,320 B | 已验证 | 旧偏移见 changelog 第 3.2 节 |
+| 2.37.0 | 215,160,320 B | 已实测 | 旧偏移见 changelog 第 3.2 节 |
 
-新版可直接跑脚本重新定位，不依赖上表偏移。
+两点都实测过：同一份脚本在 2.37.0 原件上跑定位，四点全部命中，且 D 点自动识别出旧位移 `0f85f0000000`，不需要改代码。
+
+脚本不写死偏移，其他版本只要没大改函数结构就能直接用；定位不唯一时脚本会报错退出，不会乱改。
 
 ---
 
@@ -25,18 +27,19 @@ go_loc.py                             # PE 解析与 pclntab 还原（patch_win 
 docs/CHANGELOG-antigravity-2.38.0.md  # 完整变更说明（链路分析、补丁表、验证记录）
 ```
 
-依赖：Python 3.8+，仅标准库。
+依赖：Python 3.8+，仅标准库，无需 pip install。
 
 ---
 
 ## 用法
 
 ```bash
-# 0) 先退出应用，否则文件被占用
+# 0) 先退出应用，否则文件被占用（Windows）
 taskkill /F /IM Antigravity.exe /T
 
-# 目标文件
+# 目标文件（Windows 默认安装位置）
 #   %LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe
+# 装到别的盘就填实际路径，脚本吃绝对路径也吃相对路径
 
 # 1) 只定位，不写入（先看命中的四个偏移是否唯一）
 python patch_win.py "<...>/resources/bin/language_server.exe"
@@ -46,6 +49,12 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --write
 
 # 3) 回滚
 python patch_win.py "<...>/resources/bin/language_server.exe" --restore
+```
+
+不确定路径就搜一下：
+
+```powershell
+Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter language_server.exe | Select-Object FullName, Length
 ```
 
 任何一点定位命中数 ≠ 1，脚本直接 `SystemExit`，不会误改。
@@ -80,6 +89,20 @@ PE 校验和      0x0D1C3EB9（写入后重算，自洽）
 
 ---
 
+## 常见报错
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `pclntab 未找到` | 目标不是 Go 编译的 PE——拿错文件，或拿的是 Linux/Mac 版 | 确认路径指向 `resources\bin\language_server.exe`，且文件 100 MB 以上 |
+| `AssertionError: B 入口序言不符` | 该文件已经打过补丁 | 无需处理；要重打先 `--restore` 再 `--write` |
+| `xxx 命中 0 个，无法唯一定位` | 版本差异大，函数被改名或内联 | 提 issue 附 `version` 文件内容与二进制字节数 |
+| `PermissionError: [WinError 32]` | 应用还在跑，文件被占用 | `taskkill /F /IM Antigravity.exe /T` 后再跑 |
+| 打完起不来 | 四步中某步跨了指令边界（只可能发生在手改时） | `--restore` 回滚，然后把定位输出贴出来 |
+| 过几天又失效 | 自动更新覆盖了 `language_server.exe`，`.orig` 也被清 | 重跑 `--write` |
+| 打完后仍报 `403 Verify your account` | 账号验证未完成，与 location 无关 | 走账号短信验证，不在本补丁范围 |
+
+---
+
 ## 日志里会看到什么
 
 ```
@@ -97,6 +120,7 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 - 拆的是**客户端自锁**。服务端若仍对某条请求逐次返回 `403 LOCATION_NOT_ELIGIBLE`，该请求本身依然失败；区别是不再连坐整个账号，onboarding 也不再被 `validation_url` 短路。
 - `403 Verify your account` 属于账号验证状态，与 location 是两条独立链路，不在本补丁范围内。
 - 应用自动更新会覆盖 `language_server.exe` 并清掉 `.orig`，升级后重跑 `--write`。
+- 只针对 Windows x64 PE。Linux 版是 ELF，函数结构一致但 `.text` 映射不同，未实测。
 
 ---
 
