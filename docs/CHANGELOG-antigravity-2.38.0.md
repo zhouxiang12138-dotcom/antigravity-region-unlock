@@ -103,7 +103,7 @@ taskkill /F /IM Antigravity.exe /T
 python patch_win.py "C:/Users/31429/AppData/Local/Programs/antigravity/resources/bin/language_server.exe"
 
 # 2) 写入（首次自动生成 .orig 备份并刷新 PE 校验和）
-python patch_win.py "C:/Users/31429/AppState/Local/Programs/antigravity/resources/bin/language_server.exe" --write
+python patch_win.py "C:/Users/31429/AppData/Local/Programs/antigravity/resources/bin/language_server.exe" --write
 
 # 3) 回滚
 python patch_win.py "C:/Users/31429/AppData/Local/Programs/antigravity/resources/bin/language_server.exe" --restore
