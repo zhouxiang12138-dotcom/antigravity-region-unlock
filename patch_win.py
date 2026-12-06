@@ -1,0 +1,175 @@
+"""Antigravity Windows x64 v44.9.1 language_server.exe 四处补丁。
+
+定位不依赖硬编码偏移：先用 pclntab 拿函数入口，再在函数体内按指令特征定位。
+用法:
+    python patch_win.py <language_server.exe> [--write] [--restore]
+"""
+import os
+import shutil
+import struct
+import sys
+
+from go_loc import Binary, load_funcs
+
+TEXT2FILE = None  # (text_va, text_off)
+
+
+def setup(b):
+    global TEXT2FILE
+    name, va, vs, fo, fs = b.sections[0]
+    assert name == ".text", name
+    TEXT2FILE = (va, fo)
+
+
+def foff(entryoff):
+    va, fo = TEXT2FILE
+    return fo + entryoff
+
+
+def rva(foff_):
+    va, fo = TEXT2FILE
+    return va + (foff_ - fo)
+
+
+def find_func(info, suffix):
+    hits = [(eo, nm) for eo, nm in info["funcs"]
+            if nm.endswith("." + suffix) and "deferwrap" not in nm]
+    if len(hits) != 1:
+        raise SystemExit("%s 命中 %d 个，无法唯一定位" % (suffix, len(hits)))
+    return hits[0]
+
+
+def locate(b, info):
+    res = {}
+    eo, nm = find_func(info, "markAICodeLocationBlocked")
+    res["B"] = foff(eo)
+    assert b.data[res["B"]:res["B"] + 4] == bytes.fromhex("493b6610"), "B 入口序言不符"
+
+    eo, nm = find_func(info, "isAICodeLocationBlocked")
+    res["A"] = foff(eo)
+    assert b.data[res["A"]:res["A"] + 4] == bytes.fromhex("493b6610"), "A 入口序言不符"
+    body = b.data[res["A"]:res["A"] + 0x1400]
+    assert bytes.fromhex("0fb68189010000") in body, "A 缺少 [rcx+0x189] 读取"
+
+    eo, nm = find_func(info, "observeAICodeHTTPRejection")
+    start = foff(eo)
+    target = rva(res["B"])
+    d = b.data
+    hits = []
+    i = start
+    while i < start + 0x1800:
+        if d[i] == 0xE8:
+            rel = struct.unpack_from("<i", d, i + 1)[0]
+            if rva(i) + 5 + rel == target and d[i + 5:i + 9] == bytes.fromhex("31c0c9c3"):
+                hits.append(i)
+        i += 1
+    if len(hits) != 1:
+        raise SystemExit("C 点命中 %d 个" % len(hits))
+    res["C"] = hits[0]
+
+    eo, nm = find_func(info, "ValidateAndOnboardAccount")
+    start = foff(eo)
+    seg = d[start:start + 0x2400]
+    # 语义锚点：函数内对 (*IneligibleTier).GetValidationUrl 的调用
+    gv_eo, _ = find_func(info, "(*IneligibleTier).GetValidationUrl")
+    gv_rva = rva(foff(gv_eo))
+    calls = []
+    for i in range(start, start + len(seg) - 5):
+        if d[i] == 0xE8:
+            rel = struct.unpack_from("<i", d, i + 1)[0]
+            if rva(i) + 5 + rel == gv_rva:
+                calls.append(i)
+    if len(calls) != 1:
+        raise SystemExit("GetValidationUrl 调用点命中 %d 个" % len(calls))
+    call_off = calls[0]
+    # 调用之后第一处 `test rax,rax; jne rel32` 就是“有 validation_url 即判不合格”的自锁
+    sig = bytes.fromhex("4885c00f85")
+    hits = []
+    for k in range(call_off, call_off + 0x500):
+        if d[k:k + 5] == sig:
+            hits.append(k)
+    if len(hits) != 1:
+        raise SystemExit("D 点命中 %d 个" % len(hits))
+    res["D"] = hits[0] + 3          # 跳过 48 85 c0，只改 6 字节 jne
+    res["D_old"] = bytes(d[res["D"]:res["D"] + 6])
+    return res
+
+
+PATCHES = [
+    ("A", bytes.fromhex("493b6610"), bytes.fromhex("31c0c390"), "isAICodeLocationBlocked 恒 false"),
+    ("B", bytes.fromhex("493b6610"), bytes.fromhex("c3909090"), "markAICodeLocationBlocked 空转"),
+    ("C", bytes.fromhex("e8"), None, "去掉 call mark（5 字节 NOP）"),
+    ("D", bytes.fromhex("0f85f0000000"), bytes.fromhex("660f1f440000"), "onboarding 忽略 ineligible"),
+]
+
+
+def pe_checksum(data):
+    """标准 PE32+ 校验和；写回 CheckSum 字段。"""
+    e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
+    opt = e_lfanew + 24
+    csum_off = opt + 0x40
+    struct.pack_into("<I", data, csum_off, 0)
+    total = 0
+    n = len(data)
+    for i in range(0, n - 1, 2):
+        total += struct.unpack_from("<H", data, i)[0]
+        total = (total & 0xFFFF) + (total >> 16)
+    if n % 2:
+        total += data[-1]
+        total = (total & 0xFFFF) + (total >> 16)
+    total = (total & 0xFFFF) + (total >> 16)
+    struct.pack_into("<I", data, csum_off, (total + n) & 0xFFFFFFFF)
+    return csum_off
+
+
+def main():
+    path = sys.argv[1]
+    b = Binary(path)
+    setup(b)
+    info = load_funcs(b)
+    r = locate(b, info)
+    print("定位结果（文件偏移）:")
+    for k in "ABCD":
+        print("  %s  0x%x" % (k, r[k]))
+
+    data = bytearray(b.data)
+    plan = []
+    for key, old, new, label in PATCHES:
+        off = r[key]
+        cur = bytes(data[off:off + len(old)])
+        if key == "C":
+            assert cur == b"\xe8", "C 点不是 call"
+            plan.append((off, bytes(data[off:off + 5]), bytes.fromhex("0f1f440000"), label))
+        elif key == "D":
+            old = r["D_old"]
+            assert cur == old, "%s 原字节不符: %s" % (key, cur.hex())
+            assert old[:2] == bytes.fromhex("0f85"), "D 点不是 jne"
+            plan.append((off, old, bytes.fromhex("660f1f440000"), label))
+        else:
+            assert cur == old, "%s 原字节不符: %s" % (key, cur.hex())
+            plan.append((off, old, new, label))
+
+    if "--restore" in sys.argv:
+        src = path + ".orig"
+        shutil.copy2(src, path)
+        print("已还原自", src)
+        return
+
+    if "--write" not in sys.argv:
+        for off, old, new, label in plan:
+            print("  %-6s 0x%-9x %s -> %s   %s" % ("", off, old.hex(), new.hex(), label))
+        return
+
+    bak = path + ".orig"
+    if not os.path.exists(bak):
+        shutil.copy2(path, bak)
+        print("备份 ->", bak)
+    for off, old, new, label in plan:
+        data[off:off + len(new)] = new
+    pe_checksum(data)
+    open(path, "wb").write(data)
+    print("已写入 %d 字节改动，PE 校验和已刷新" % sum(len(n) for _, _, n, _ in plan))
+
+
+if __name__ == "__main__":
+    main()
