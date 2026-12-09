@@ -1,9 +1,10 @@
-"""Antigravity Windows x64 language_server.exe 四处补丁。
+"""Antigravity Windows x64 language_server.exe 四处补丁（2.37 / 2.38 / 2.39 通用）。
 
 定位不依赖硬编码偏移：先用 pclntab 拿函数入口，再在函数体内按指令特征定位。
 用法:
     python patch_win.py <language_server.exe> [--write] [--restore]
 """
+import bisect
 import os
 import shutil
 import struct
@@ -39,6 +40,15 @@ def find_func(info, suffix):
     return hits[0]
 
 
+def func_space(info, entryoff):
+    """当前函数到下一个函数入口之间的字节数（作为搜索上界，避免越界误命中）。"""
+    ents = sorted(eo for eo, _ in info["funcs"])
+    i = bisect.bisect_right(ents, entryoff) - 1
+    if i + 1 < len(ents):
+        return ents[i + 1] - entryoff
+    return 0x1000
+
+
 def locate(b, info):
     res = {}
     eo, nm = find_func(info, "markAICodeLocationBlocked")
@@ -56,15 +66,19 @@ def locate(b, info):
     assert b.data[res["B"]:res["B"] + 4] == bytes.fromhex("493b6610"), "B 入口序言不符"
     assert b.data[res["A"]:res["A"] + 4] == bytes.fromhex("493b6610"), "A 入口序言不符"
     body = b.data[res["A"]:res["A"] + 0x1400]
-    assert bytes.fromhex("0fb68189010000") in body, "A 缺少 [rcx+0x189] 读取"
+    # 字段偏移随版本漂移：2.37/2.38 = 0x189，2.39 = 0x199
+    if not any(sig in body for sig in (bytes.fromhex("0fb68189010000"),
+                                       bytes.fromhex("0fb68199010000"))):
+        raise SystemExit("A 缺少 [rcx+0x189/0x199] 读取，字段偏移可能又变了")
 
     eo, nm = find_func(info, "observeAICodeHTTPRejection")
     start = foff(eo)
+    cend = min(start + 0x1800, start + func_space(info, eo))
     target = rva(res["B"])
     d = b.data
     hits = []
     i = start
-    while i < start + 0x1800:
+    while i < cend:
         if d[i] == 0xE8:
             rel = struct.unpack_from("<i", d, i + 1)[0]
             if rva(i) + 5 + rel == target and d[i + 5:i + 9] == bytes.fromhex("31c0c9c3"):
@@ -76,23 +90,32 @@ def locate(b, info):
 
     eo, nm = find_func(info, "ValidateAndOnboardAccount")
     start = foff(eo)
-    seg = d[start:start + 0x2400]
-    # 语义锚点：函数内对 (*IneligibleTier).GetValidationUrl 的调用
-    gv_eo, _ = find_func(info, "(*IneligibleTier).GetValidationUrl")
-    gv_rva = rva(foff(gv_eo))
-    calls = []
-    for i in range(start, start + len(seg) - 5):
-        if d[i] == 0xE8:
-            rel = struct.unpack_from("<i", d, i + 1)[0]
-            if rva(i) + 5 + rel == gv_rva:
-                calls.append(i)
-    if len(calls) != 1:
-        raise SystemExit("GetValidationUrl 调用点命中 %d 个" % len(calls))
-    call_off = calls[0]
-    # 调用之后第一处 `test rax,rax; jne rel32` 就是"有 validation_url 即判不合格"的自锁
+    end = start + func_space(info, eo)
+    d = b.data
+    # 语义锚点随版本变：2.39 判 checkFreeTierEligibility 返回值，旧版直接判 GetValidationUrl
+    call_off = None
+    for anchor in ("checkFreeTierEligibility", "(*IneligibleTier).GetValidationUrl"):
+        try:
+            a_eo, _ = find_func(info, anchor)
+        except SystemExit:
+            continue
+        a_rva = rva(foff(a_eo))
+        calls = []
+        for i in range(start, end - 5):
+            if d[i] == 0xE8:
+                rel = struct.unpack_from("<i", d, i + 1)[0]
+                if rva(i) + 5 + rel == a_rva:
+                    calls.append(i)
+        if len(calls) == 1:
+            call_off = calls[0]
+            break
+        print("  [D] 锚 %s 命中 %d 个，换下一个" % (anchor, len(calls)))
+    if call_off is None:
+        raise SystemExit("D 点锚（checkFreeTierEligibility / GetValidationUrl 调用）无法唯一定位")
+    # 锚点调用之后第一处 `test rax,rax; jne rel32` 就是"不合格即提前返回"的自锁
     sig = bytes.fromhex("4885c00f85")
     hits = []
-    for k in range(call_off, call_off + 0x500):
+    for k in range(call_off, min(call_off + 0x500, end - 5)):
         if d[k:k + 5] == sig:
             hits.append(k)
     if len(hits) != 1:
