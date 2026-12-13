@@ -1,4 +1,4 @@
-"""Antigravity Windows x64 language_server.exe 四处补丁（2.37 / 2.38 / 2.39 通用）。
+"""Antigravity Windows x64 language_server.exe 四处补丁（2.37 / 2.38 / 2.39 / 2.40 通用）。
 
 定位不依赖硬编码偏移：先用 pclntab 拿函数入口，再在函数体内按指令特征定位。
 用法:
@@ -49,13 +49,35 @@ def func_space(info, entryoff):
     return 0x1000
 
 
+def blocked_field(b, info, body_off, entryoff):
+    """从 markAICodeLocationBlocked 体内唯一的 `mov byte [reg+disp32], 1` 反推标志位偏移。
+
+    指令形如 C6 /0 (mod=10, reg=000) disp32 imm8 → 7 字节，imm8 必须为 1。
+    """
+    d = b.data
+    end = body_off + func_space(info, entryoff)
+    hits = []
+    for i in range(body_off, end - 7):
+        if d[i] == 0xC6 and (d[i + 1] & 0xF8) == 0x80 and d[i + 6] == 0x01:
+            hits.append(struct.unpack_from("<i", d, i + 2)[0])
+    hits = sorted(set(h for h in hits if 0x80 <= h <= 0x2000))
+    if len(hits) != 1:
+        raise SystemExit("B 体内 `mov byte [reg+disp32],1` 命中 %d 个，反推不出标志位偏移" % len(hits))
+    print("  标志位偏移 = [obj+0x%x]" % hits[0])
+    return hits[0]
+
+
 def locate(b, info):
     res = {}
+    _eo = {}
+
     eo, nm = find_func(info, "markAICodeLocationBlocked")
     res["B"] = foff(eo)
+    _eo["B"] = eo
 
     eo, nm = find_func(info, "isAICodeLocationBlocked")
     res["A"] = foff(eo)
+    _eo["A"] = eo
 
     # 先判是否已经是补丁状态：已打过再跑会命中这里，而不是报"序言不符"这种误导信息
     if b.data[res["A"]:res["A"] + 4] == bytes.fromhex("31c0c390") or \
@@ -65,11 +87,15 @@ def locate(b, info):
 
     assert b.data[res["B"]:res["B"] + 4] == bytes.fromhex("493b6610"), "B 入口序言不符"
     assert b.data[res["A"]:res["A"] + 4] == bytes.fromhex("493b6610"), "A 入口序言不符"
-    body = b.data[res["A"]:res["A"] + 0x1400]
-    # 字段偏移随版本漂移：2.37/2.38 = 0x189，2.39 = 0x199
-    if not any(sig in body for sig in (bytes.fromhex("0fb68189010000"),
-                                       bytes.fromhex("0fb68199010000"))):
-        raise SystemExit("A 缺少 [rcx+0x189/0x199] 读取，字段偏移可能又变了")
+
+    # 字段偏移不去猜，直接从 B 体内唯一的 `mov byte [reg+disp32], 1` 反推。
+    # 历史值：2.37/2.38 = 0x189，2.39 = 0x199，2.40 = 0x1B9
+    fd = blocked_field(b, info, res["B"], _eo["B"])
+    abody = b.data[res["A"]:res["A"] + func_space(info, _eo["A"])]
+    if not any(abody[i] == 0x0F and abody[i + 1] == 0xB6 and (abody[i + 2] & 0xF8) == 0x80
+               and struct.unpack_from("<i", abody, i + 3)[0] == fd
+               for i in range(len(abody) - 7)):
+        raise SystemExit("A 体内找不到 [rcx+0x%x] 的读取，字段偏移或函数结构变了" % fd)
 
     eo, nm = find_func(info, "observeAICodeHTTPRejection")
     start = foff(eo)
@@ -92,7 +118,7 @@ def locate(b, info):
     start = foff(eo)
     end = start + func_space(info, eo)
     d = b.data
-    # 语义锚点随版本变：2.39 判 checkFreeTierEligibility 返回值，旧版直接判 GetValidationUrl
+    # 语义锚点随版本变：新版判 checkFreeTierEligibility 返回值，旧版直接判 (*IneligibleTier).GetValidationUrl
     call_off = None
     for anchor in ("checkFreeTierEligibility", "(*IneligibleTier).GetValidationUrl"):
         try:
@@ -111,7 +137,17 @@ def locate(b, info):
             break
         print("  [D] 锚 %s 命中 %d 个，换下一个" % (anchor, len(calls)))
     if call_off is None:
-        raise SystemExit("D 点锚（checkFreeTierEligibility / GetValidationUrl 调用）无法唯一定位")
+        # 兜底：整函数内唯一一处 `test rax,rax; jne rel32`
+        hits = []
+        for k in range(start, end - 5):
+            if d[k:k + 5] == bytes.fromhex("4885c00f85"):
+                hits.append(k)
+        if len(hits) == 1:
+            res["D"] = hits[0] + 3
+            res["D_old"] = bytes(d[res["D"]:res["D"] + 6])
+            return res
+        raise SystemExit("D 点锚（checkFreeTierEligibility / GetValidationUrl 调用）无法唯一定位，"
+                         "整函数兜底也命中 %d 个" % len(hits))
     # 锚点调用之后第一处 `test rax,rax; jne rel32` 就是"不合格即提前返回"的自锁
     sig = bytes.fromhex("4885c00f85")
     hits = []
