@@ -15,11 +15,11 @@ resources\bin\language_server.exe      ← 真身，负责登录、模型列表�
 
 当服务端对某个请求返回 `403 LOCATION_NOT_ELIGIBLE`（你这个地区不可用），`language_server.exe` 内部会做三件事：
 
-1. 把一个标志位（2.39.0 为 `[对象+0x199]`，2.38.0 为 `[对象+0x189]`，偏移随版本漂移）置 1，表示"本机所在地区被封"；
+1. 把一个标志位（2.40.0 为 `[对象+0x1B9]`，2.39.0 为 `[对象+0x199]`，2.38.0 为 `[对象+0x189]`，偏移随版本漂移）置 1，表示"本机所在地区被封"；
 2. 这个标志一置，`isAICodeLocationBlocked()` 永远返回 true；
 3. 所有读这个标志的地方——模型列表、实验开关、配额面板、账号 onboarding——一起关停。
 
-**本工具只改第 1 步的分支逻辑**：让它永远不置位、置位后也读不到、onboarding 不再因 free-tier 不合格而短路。一共 4 个位置、19 个指令字节（2.38.0 为 15 字节）。
+**本工具只改第 1 步的分支逻辑**：让它永远不置位、置位后也读不到、onboarding 不再因 free-tier 不合格而短路。一共 4 个位置、19 个指令字节（2.38.0 为 15 字节）。标志位偏移不用你填，脚本从 `markAICodeLocationBlocked` 体内自动反推。
 
 | 做什么 | 不做什么 |
 |---|---|
@@ -75,7 +75,7 @@ where /r C:\ language_server.exe
 wmic process where "name='language_server.exe'" get ExecutablePath
 ```
 
-> 注意区分：`Antigravity-x64/` 那种目录里文件名就叫 `antigravity` 的是 **Linux 版**（ELF 格式），本文命令只适用于 **Windows 版的 `language_server.exe`**（PE32+ 格式）。两者偏移不同，别混用。
+> 注意区分：`G:\下载\Antigravity-x64\` 那种是 **Linux 版**（文件名就叫 `antigravity`，ELF 格式），本文命令只适用于 **Windows 版的 `language_server.exe`**（PE32+ 格式）。两者偏移不同，别混用。
 
 ---
 
@@ -98,23 +98,24 @@ cd /d D:\agpatch
 python patch_win.py "C:\Users\31429\AppData\Local\Programs\antigravity\resources\bin\language_server.exe"
 ```
 
-正常输出长这样（2.39.0 实测）：
+正常输出长这样：
 
 ```
+  标志位偏移 = [obj+0x1b9]
 定位结果（文件偏移）:
-  A  0x2e3d4a0
-  B  0x2e3cfe0
-  C  0x2e3ce22
-  D  0x3470dd1
-         0x2e3d4a0   493b6610 -> 31c0c390   isAICodeLocationBlocked 恒 false
-         0x2e3cfe0   493b6610 -> c3909090   markAICodeLocationBlocked 空转
-         0x2e3ce22   e8b9010000 -> 0f1f440000   去掉 call mark（5 字节 NOP）
-         0x3470dd1   0f85fc000000 -> 660f1f440000   onboarding 忽略 ineligible
+  A  0x22ddfc0
+  B  0x22dda40
+  C  0x22dd834
+  D  0x23bf2e3
+         0x22ddfc0   493b6610 -> 31c0c390   isAICodeLocationBlocked 恒 false
+         0x22dda40   493b6610 -> c3909090   markAICodeLocationBlocked 空转
+         0x22dd834   e807020000 -> 0f1f440000   去掉 call mark（5 字节 NOP）
+         0x23bf2e3   0f85b8010000 -> 660f1f440000   onboarding 忽略 ineligible
 ```
 
 **这一步不写盘，随时可以跑。** 看到四行 `->` 就说明四个点都唯一定位到了，可以进第 3 步。
 
-偏移 `0x2e3d4a0` 这类数字在每次应用更新后都会变，**属正常现象**——脚本是靠函数名和指令特征现算的，不是写死的。所以别拿别人的偏移来对，只要四行都在、没有报错就够了。
+偏移 `0x22ddfc0` 这类数字在每次应用更新后都会变，**属正常现象**——脚本是靠函数名和指令特征现算的，不是写死的。所以别拿别人的偏移来对，只要四行都在、没有报错就够了。
 
 ### 第 3 步：写入
 
@@ -131,7 +132,7 @@ python patch_win.py "C:\Users\31429\AppData\Local\Programs\antigravity\resources
 已写入 19 字节改动，PE 校验和已刷新
 ```
 
-首次运行会自动生成 `language_server.exe.orig`（约 213 MB），已存在则不覆盖——**这个 `.orig` 是你的后悔药，别删**。
+首次运行会自动生成 `language_server.exe.orig`（约 220 MB），已存在则不覆盖——**这个 `.orig` 是你的后悔药，别删**。
 
 ### 第 4 步：启动应用
 
@@ -147,7 +148,7 @@ python patch_win.py "C:\Users\31429\AppData\Local\Programs\antigravity\resources
 
 ```bat
 :: 读 A 点 4 个字节，应该是 31 c0 c3 90
-powershell -c "$p='C:\Users\31429\AppData\Local\Programs\antigravity\resources\bin\language_server.exe'; $f=[IO.File]::OpenRead($p); $f.Position=0x2e3d4a0; $b=@(0); $f.Read($b,0,4)|Out-Null; $b|%{'{0:x2}' -f $_} -join ' '; $f.Close()"
+powershell -c "$p='C:\Users\31429\AppData\Local\Programs\antigravity\resources\bin\language_server.exe'; $f=[IO.File]::OpenRead($p); $f.Position=0x22ddfc0; $b=@(0); $f.Read($b,0,4)|Out-Null; $b|%{'{0:x2}' -f $_} -join ' '; $f.Close()"
 ```
 
 打印 `31 c0 c3 90` = A 点已改。打印 `49 3b 66 10` = 还是原版（没写上，或被更新覆盖了）。
@@ -177,10 +178,10 @@ taskkill /F /IM Antigravity.exe /T
 python patch_win.py "C:\Users\31429\AppData\Local\Programs\antigravity\resources\bin\language_server.exe" --restore
 ```
 
-输出 `已还原自 ...language_server.exe.orig`。还原是整文件覆盖，还原后 sha256 与官方原版完全一致（2.39.0）：
+输出 `已还原自 ...language_server.exe.orig`。还原是整文件覆盖，还原后 sha256 与官方原版完全一致（2.40.0）：
 
 ```
-967e455eb334c50c37c213663dd805c78ddbf530f46c47c3ab16931541927f7c
+9120f81fc34ad378eabe75d378384c25397c9d8c1a58cc0de1538afad9e49489
 ```
 
 回滚不受"已补丁"状态影响，不需要先恢复再跑定位。
@@ -201,7 +202,13 @@ python patch_win.py "C:\...\resources\bin\language_server.exe"
 python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 ```
 
-不用改脚本、不用等新版本——定位靠函数名 + 指令特征，小版本更新基本都能直接命中。2.37 → 2.38 时四点全中；2.38 → 2.39 时标志位偏移（0x189→0x199）与 onboarding 判定函数（GetValidationUrl → checkFreeTierEligibility）都换了，脚本已同时兼容这两种。
+不用改脚本、不用等新版本——定位靠函数名 + 指令特征，大部分更新能直接命中。跨版本实测：
+
+| 升级 | 标志位偏移 | 结果 |
+|---|---|---|
+| 2.37 → 2.38 | `0x189` 不变 | 四点全中，无需改脚本 |
+| 2.38 → 2.39 | `0x189` → `0x199` | 字段偏移与 onboarding 判定函数都换了，改脚本后命中 |
+| 2.39 → 2.40 | `0x199` → `0x1B9` | 字段偏移又换，脚本已改为自动反推，直接命中 |
 
 只有两种情况需要改脚本：
 
@@ -220,7 +227,8 @@ python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 | `PermissionError: [Errno 13]` / `另一个程序正在使用此文件` | 进程没退干净 | `taskkill /F /IM Antigravity.exe /T`，任务管理器确认无残留 |
 | `该文件已处于补丁状态…` | 已打过补丁 | 直接启动应用；要重打先 `--restore` |
 | `A 入口序言不符` / `B 入口序言不符` | 函数入口不是预期的 Go 序言 | 版本结构变了，或文件不是 PE32+ 的 `language_server.exe` |
-| `A 缺少 [rcx+0x189/0x199] 读取` | 定位到了同名函数，但标志位偏移又变了 | 版本改动，需在函数体内找新的 `movzx eax,[rcx+disp32]` 再补脚本 |
+| `A 体内找不到 [rcx+0x…] 的读取` | B 里写标志位的那条指令形态变了，反推出偏移但 A 里读不到 | 版本大改，用 `pe_dump.py <exe> isAICodeLocationBlocked 80` 看结构 |
+| `B 体内 mov byte [reg+disp32],1 命中 N 个` | 置位指令不再唯一 | 版本大改，同上先反汇编 |
 | `C 点命中 0 个` / `C 点命中 N 个` | 找不到/找到多个 `call mark` | 版本改动，需重新分析 |
 | `D 点锚（checkFreeTierEligibility / GetValidationUrl 调用）无法唯一定位` | onboarding 判定函数又换了 | 版本改动，需重新分析 |
 | `xxx 原字节不符: ...` | 定位到了，但当前字节不是原始值 | 文件已被其他工具改过（汉化版、别的补丁） |
@@ -248,7 +256,7 @@ python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 **Q：补丁后模型列表出来了，但请求还是 403？**
 说明服务端按 IP 拒。此时需要代理走合规出口 IP；补丁的作用是让"一次失败不等于永久关停"，不会凭空给出访问权。
 
-**Q：`language_server.exe` 有 213 MB，脚本为什么几秒就跑完？**
+**Q：`language_server.exe` 有 220 MB，脚本为什么几秒就跑完？**
 只读该文件、解析节表和 pclntab，不会整文件反汇编。定位靠函数名索引，不是全量扫描。
 
 **Q：能不能用在同一台机器的多个用户？**
