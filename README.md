@@ -64,7 +64,10 @@ agy 补丁：`file 0x3C4AD2E` 的 `0F 84 D0 01 00 00` → `E9 D1 01 00 00 90`（
 
 ```bash
 "%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
+"%USERPROFILE%\.gemini\bin\agy.exe" usage     # Hub 用量页取的就是这份数据
 ```
+
+`agy usage` 补丁前会被同一条资格判定拦掉，补丁后直接打印配额表（Gemini Models / Claude and GPT models 的 5 小时与周额度剩余百分比）——这行一旦出来，Hub 里的 `Antigravity usage is not available` 就消失了。
 
 `agy` 有独立更新通道（`antigravity-cli-auto-updater`），自动更新会把 `agy.exe` 整个换掉、旁边留一份 `agy.exe.<数字>.old`：**每次版本变化后重跑一次 `--write`**，脚本按锚字符串重新定位，偏移不用手改。备份若与当前文件大小不一致（即备份属于旧构建），脚本会自动改存 `agy.exe.<字节数>.orig`，避免回滚到错版本。
 
@@ -140,6 +143,8 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 [AutoUpdater] Up to date (2.40.0)
 [auth-status] rpc=get_auth_status valid=true
 ```
+
+`agy` 侧日志在 `%USERPROFILE%\.gemini\antigravity-cli\cli.log`，补丁后 `grep -c ineligible` 为 0。
 
 ---
 
