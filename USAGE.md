@@ -274,12 +274,24 @@ python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
 
 ```bat
 "%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
+"%USERPROFILE%\.gemini\bin\agy.exe" usage
 ```
 
 - 补丁前：`error: Eligibility check failed: ... not currently available in your location.`
 - 补丁后：`ok`
 
-然后回 Hub 刷新用量页。日志在 `%USERPROFILE%\.gemini\cli.log`，补丁后不应再出现 `server_oauth.go:198] Account ineligible:`。
+`agy usage` 就是 Hub"用量"页取的那份数据，补丁后应直接吐出表格（本机实测）：
+
+```
+Gemini Models            Weekly Limit Remaining      81%   2026-12-20T10:23:59Z
+Gemini Models            Five Hour Limit Remaining   95%   2026-12-14T09:25:49Z
+Claude and GPT models    Weekly Limit Remaining     100%
+Claude and GPT models    Five Hour Limit Remaining  100%
+```
+
+出现这张表 = Hub 用量页的 `agy reported (exit 1)` 已经消失，刷新即可看到配额。
+
+日志在 `%USERPROFILE%\.gemini\antigravity-cli\cli.log`，补丁后 `grep -c ineligible` 应为 0。
 
 ### 回滚
 
@@ -377,6 +389,7 @@ python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --restore
 
 :: 生效验证
 "%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
+"%USERPROFILE%\.gemini\bin\agy.exe" usage
 ```
 
 命令执行顺序：**先 `language_server.exe`（4 点），再 `agy.exe`（1 点）**。两个文件分属不同更新通道，应用升级只影响前者，CLI 自更新只影响后者。

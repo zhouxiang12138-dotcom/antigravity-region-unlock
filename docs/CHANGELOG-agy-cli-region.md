@@ -110,7 +110,18 @@ cli.log 对照:
   补丁后: 该 W 行不再阻断，命令正常返回
 ```
 
-`agy models` 在补丁前后都能列模型（它不依赖资格），所以不能作为判据；判据必须是 `-p` 实跑。
+`agy models` 在补丁前后都能列模型（它不依赖资格），所以不能作为判据；判据是 `agy -p` 与 `agy usage`。
+
+`agy usage` 就是 Hub"用量"页调的那条命令，补丁后实测返回配额表：
+
+```
+Gemini Models            Weekly Limit Remaining      81%   2026-12-20T10:23:59Z
+Gemini Models            Five Hour Limit Remaining   95%   2026-12-14T09:25:49Z
+Claude and GPT models    Weekly Limit Remaining     100%
+Claude and GPT models    Five Hour Limit Remaining  100%
+```
+
+日志（`%USERPROFILE%\.gemini\antigravity-cli\cli.log`）里 `grep -c ineligible` 补丁后为 0。
 
 ---
 
