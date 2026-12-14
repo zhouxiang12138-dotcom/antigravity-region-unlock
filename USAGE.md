@@ -219,7 +219,90 @@ python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 
 ---
 
-## 8. 报错对照表
+## 8. 另一条链路：`agy.exe`（CLI 与 Hub 用量页）
+
+Antigravity 的 shell 之外还有一个独立 CLI，装在用户目录，**不受**应用目录更新逻辑管理，自己从 `antigravity-cli-auto-updater` 拉新版本：
+
+```
+C:\Users\<用户名>\.gemini\bin\agy.exe
+```
+
+它自己调 `cloudcode-pa` 的 `loadCodeAssist`。服务端回 `ineligibleTiers` 时，客户端直接：
+
+```
+error: Eligibility check failed: Your current account is not eligible for Antigravity,
+because it is not currently available in your location.
+```
+
+并把这条会话判死。**Hub 里"用量"页就是调 `agy` 取配额的**，所以 `language_server.exe` 打完补丁、窗口里模型能出来，用量页仍会显示：
+
+```
+Antigravity usage is not available. agy reported (exit 1): Eligibility check failed: ...
+```
+
+这一层要用 `patch_agy.py`（**不需要** `go_loc.py`，单文件就跑）。
+
+### 第 1 步：干跑
+
+```bat
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe"
+```
+
+输出：
+
+```
+文件大小   300578048
+sha256     85a60c2cec55903b16f21f604edf4e4959d0dfc27f1070f1bc5634651706ccb2
+ImageBase  0x140000000
+锚字符串   file 0x57c3860  va 0x1457c4a60
+xref       file 0x3c4ade7
+跳转点     file 0x3c4ad2e  原版 0f84 rel32=0x1d0
+改动       0f84d0010000 -> e9d101000090
+```
+
+已打过会打印 `跳转点 file 0x3c4ad2e 已补丁` + `该文件已处于补丁状态，无需重复写入。`。
+
+### 第 2 步：写入
+
+```bat
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
+```
+
+首次自动备份为 `agy.exe.orig`（约 300 MB，别删）；若发现同名旧备份大小与当前文件不一致（`agy` 自己升过级），会另存 `agy.exe.<字节数>.orig`，避免回滚到错的版本。
+
+### 第 3 步：验证
+
+```bat
+"%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
+```
+
+- 补丁前：`error: Eligibility check failed: ... not currently available in your location.`
+- 补丁后：`ok`
+
+然后回 Hub 刷新用量页。日志在 `%USERPROFILE%\.gemini\cli.log`，补丁后不应再出现 `server_oauth.go:198] Account ineligible:`。
+
+### 回滚
+
+```bat
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --restore
+:: 指定备份：--restore agy.exe.300578048.orig
+```
+
+### 这一处改的是什么
+
+| 项 | 值 |
+|---|---|
+| 锚字符串 | `Account ineligible: %s`（全文件唯一） |
+| 跳转点 | 文件 `0x3C4AD2E` / RVA `0x3C4B72E` |
+| 原字节 | `0F 84 D0 01 00 00`（`je` 成功路径，条件为 ineligible） |
+| 新字节 | `E9 D1 01 00 00 90`（`jmp` 成功路径 + `nop`） |
+| 效果 | `loadCodeAssist` 返的 `ineligibleTiers` 被忽略，不再判死会话 |
+
+`agy` 是 300 MB / 248 MB 级的 Go 程序，定位只做三次字符串与指令扫描，秒级完成。**`agy` 自动更新会覆盖补丁**（`agy.exe` 旁边留下 `agy.exe.<数字>.old`），更新后重跑一次 `--write` 即可。
+
+---
+
+## 9. 报错对照表
 
 | 报错文案 | 含义 | 处理 |
 |---|---|---|
@@ -228,18 +311,23 @@ python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 | `该文件已处于补丁状态…` | 已打过补丁 | 直接启动应用；要重打先 `--restore` |
 | `A 入口序言不符` / `B 入口序言不符` | 函数入口不是预期的 Go 序言 | 版本结构变了，或文件不是 PE32+ 的 `language_server.exe` |
 | `A 体内找不到 [rcx+0x…] 的读取` | B 里写标志位的那条指令形态变了，反推出偏移但 A 里读不到 | 版本大改，用 `pe_dump.py <exe> isAICodeLocationBlocked 80` 看结构 |
-| `B 体内 mov byte [reg+disp32],1 命中 N 个` | 置位指令不再唯一 | 版本大改，同上先反汇编 |
+| `B 体内 \`mov byte [reg+disp32],1\` 命中 N 个` | 置位指令不再唯一 | 版本大改，同上先反汇编 |
 | `C 点命中 0 个` / `C 点命中 N 个` | 找不到/找到多个 `call mark` | 版本改动，需重新分析 |
 | `D 点锚（checkFreeTierEligibility / GetValidationUrl 调用）无法唯一定位` | onboarding 判定函数又换了 | 版本改动，需重新分析 |
 | `xxx 原字节不符: ...` | 定位到了，但当前字节不是原始值 | 文件已被其他工具改过（汉化版、别的补丁） |
 | `找不到备份 ...orig` | 尝试回滚但没备份 | 重装覆盖 |
 | `AssertionError: b'.text'` | 文件不是 PE 格式 | 你指到了 Linux 版 `antigravity` 或别的文件 |
+| `找不到锚字符串 'Account ineligible: %s'`（agy） | 新版改了日志文案 | 用 `strings`/`grep` 找新的 ineligible 日志行，改 `patch_agy.py` 顶部 `ANCHOR` |
+| `锚字符串不唯一`（agy） | 该文案出现多次 | 换更长的上下文子串，或按 xref 只取 `.text` 内命中 |
+| `锚字符串 xref 命中 N 个`（agy） | 引用该字符串的不止一处 `lea` | 版本结构变更，配合 `pe_dump.py` 看引用点 |
+| `锚点前未找到 \`0F 84 rel32\`` | 条件跳转形态变了，且不是已补丁态 | `pe_dump.py <agy.exe> <锚点函数> 120` 看分支 |
+| `找不到备份 ...orig`（agy） | 从未 `--write` 或备份被清 | 重装 Antigravity CLI，或从 `.gemini\bin\agy.exe.*.old` 取回 |
 
 脚本设计原则：**任何一点定位命中数 ≠ 1，直接 `SystemExit` 退出，一个字节都不写。** 所以干跑报错是安全的，不会把文件改坏。
 
 ---
 
-## 9. 常见问题
+## 10. 常见问题
 
 **Q：杀毒软件报毒 / 文件被拦？**
 改过的 PE 校验和是脚本自己算的，与官方签名不匹配，部分杀软会拦。加信任即可。`.orig` 是官方原件，签名完好。
@@ -267,20 +355,30 @@ python patch_win.py "C:\...\resources\bin\language_server.exe" --write
 
 ---
 
-## 10. 一页速查
+## 11. 一页速查
 
 ```bat
 :: 关应用
 taskkill /F /IM Antigravity.exe /T
 
-:: 看（不改）
+:: language_server.exe —— 看（不改）
 python patch_win.py "%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe"
 
-:: 改
+:: language_server.exe —— 改
 python patch_win.py "%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe" --write
 
-:: 撤回
+:: language_server.exe —— 撤回
 python patch_win.py "%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe" --restore
+
+:: agy.exe（CLI / Hub 用量页）—— 看 / 改 / 撤回
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe"
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --restore
+
+:: 生效验证
+"%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
 ```
+
+命令执行顺序：**先 `language_server.exe`（4 点），再 `agy.exe`（1 点）**。两个文件分属不同更新通道，应用升级只影响前者，CLI 自更新只影响后者。
 
 `%LOCALAPPDATA%` 在 CMD 里能直接展开；PowerShell 里用 `$env:LOCALAPPDATA`。

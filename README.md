@@ -22,16 +22,51 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 ## 文件
 
 ```
-patch_win.py                          # 主脚本：定位 + 写入 + 回滚 + 刷新 PE 校验和
+patch_win.py                          # 主脚本：language_server.exe 4 点（定位 + 写入 + 回滚 + PE 校验和）
+patch_agy.py                          # agy CLI（.gemini/bin/agy.exe）1 点：跳过 loadCodeAssist 资格判定
 go_loc.py                             # PE 解析与 pclntab 还原（patch_win 的依赖）
 pe_dump.py                            # 可选：反汇编指定函数，升级后排查结构用
 USAGE.md                              # 完整使用说明（找路径、干跑、写入、回滚、报错对照）
 docs/CHANGELOG-antigravity-2.40.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-agy-cli-region.md      # agy CLI 补丁说明
 docs/CHANGELOG-antigravity-2.39.0.md  # 上一版变更说明
 docs/CHANGELOG-antigravity-2.38.0.md  # 更早版本
 ```
 
 依赖：Python 3.8+，仅标准库。
+
+---
+
+## 两个二进制，两条链路
+
+```
+%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe   → patch_win.py
+%USERPROFILE%\.gemini\bin\agy.exe                                       → patch_agy.py
+```
+
+- `language_server.exe`：Hub / IDE 后端。4 点补丁拆掉"一次 403 就把模型列表、实验、配额、onboarding 全关"的自锁。
+- `agy.exe`：CLI。自己调 `loadCodeAssist`，服务端返 `ineligibleTiers` 就 `Eligibility check failed` 并判死会话；Hub 的"用量"页就是调它取配额，所以用量刷新失败要打这个补丁。
+
+```bash
+# agy CLI
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe"
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
+python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --restore
+
+# language_server
+python patch_win.py "%LOCALAPPDATA%\Programs\antigravity\resources\bin\language_server.exe" --write
+```
+
+agy 补丁：`file 0x3C4AD2E` 的 `0F 84 D0 01 00 00` → `E9 D1 01 00 00 90`（6 字节），
+锚点是 `Account ineligible: %s` 字符串的唯一 xref。详见 [docs/CHANGELOG-agy-cli-region.md](docs/CHANGELOG-agy-cli-region.md)。
+
+验证（补丁前为 `error: Eligibility check failed: ...`，补丁后为 `ok`）：
+
+```bash
+"%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
+```
+
+`agy` 有独立更新通道（`antigravity-cli-auto-updater`），自动更新会把 `agy.exe` 整个换掉、旁边留一份 `agy.exe.<数字>.old`：**每次版本变化后重跑一次 `--write`**，脚本按锚字符串重新定位，偏移不用手改。备份若与当前文件大小不一致（即备份属于旧构建），脚本会自动改存 `agy.exe.<字节数>.orig`，避免回滚到错版本。
 
 ---
 
@@ -112,7 +147,8 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 
 - 拆的是**客户端自锁**。服务端若仍对某条请求逐次返回 `403 LOCATION_NOT_ELIGIBLE`，该请求本身依然失败；区别是不再连坐整个账号，onboarding 也不再被短路。
 - `403 Verify your account` 属于账号验证状态，与 location 是两条独立链路，不在本补丁范围内。
-- 应用自动更新会覆盖 `language_server.exe` 并清掉 `.orig`，升级后重跑 `--write`。
+- `agy` 补丁只让客户端忽略 `ineligibleTiers` 这一段判定，不做账号伪装、不改 `authMethod`、不伪造 `quotaProject`；服务端若对该账号全面拒服务，CLI 里的实际推理请求仍会失败。
+- 应用自动更新会覆盖 `language_server.exe` 并清掉 `.orig`，升级后重跑 `--write`；`agy.exe` 走独立自更新，同理重跑 `patch_agy.py --write`。
 
 ---
 
