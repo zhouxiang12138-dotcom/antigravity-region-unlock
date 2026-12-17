@@ -10,6 +10,7 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 
 | 应用版本 | 二进制大小 | 状态 | 变更说明 |
 |---|---|---|---|
+| 2.11.0 | 239,346,328 B | 已验证 | [docs/CHANGELOG-antigravity-2.11.0.md](docs/CHANGELOG-antigravity-2.11.0.md) |
 | 2.40.0 | 230,495,896 B | 已验证 | [docs/CHANGELOG-antigravity-2.40.0.md](docs/CHANGELOG-antigravity-2.40.0.md) |
 | 2.39.0 | 223,221,400 B | 已验证 | [docs/CHANGELOG-antigravity-2.39.0.md](docs/CHANGELOG-antigravity-2.39.0.md) |
 | 2.38.0 | 219,926,168 B | 已验证 | [docs/CHANGELOG-antigravity-2.38.0.md](docs/CHANGELOG-antigravity-2.38.0.md) |
@@ -27,9 +28,10 @@ patch_agy.py                          # agy CLI（.gemini/bin/agy.exe）1 点：
 go_loc.py                             # PE 解析与 pclntab 还原（patch_win 的依赖）
 pe_dump.py                            # 可选：反汇编指定函数，升级后排查结构用
 USAGE.md                              # 完整使用说明（找路径、干跑、写入、回滚、报错对照）
-docs/CHANGELOG-antigravity-2.40.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-antigravity-2.11.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-antigravity-2.40.0.md  # 上一版变更说明
 docs/CHANGELOG-agy-cli-region.md      # agy CLI 补丁说明
-docs/CHANGELOG-antigravity-2.39.0.md  # 上一版变更说明
+docs/CHANGELOG-antigravity-2.39.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.38.0.md  # 更早版本
 ```
 
@@ -67,8 +69,6 @@ agy 补丁：`file 0x3C4AD2E` 的 `0F 84 D0 01 00 00` → `E9 D1 01 00 00 90`（
 "%USERPROFILE%\.gemini\bin\agy.exe" usage     # Hub 用量页取的就是这份数据
 ```
 
-`agy usage` 补丁前会被同一条资格判定拦掉，补丁后直接打印配额表（Gemini Models / Claude and GPT models 的 5 小时与周额度剩余百分比）——这行一旦出来，Hub 里的 `Antigravity usage is not available` 就消失了。
-
 `agy` 有独立更新通道（`antigravity-cli-auto-updater`），自动更新会把 `agy.exe` 整个换掉、旁边留一份 `agy.exe.<数字>.old`：**每次版本变化后重跑一次 `--write`**，脚本按锚字符串重新定位，偏移不用手改。备份若与当前文件大小不一致（即备份属于旧构建），脚本会自动改存 `agy.exe.<字节数>.orig`，避免回滚到错版本。
 
 ---
@@ -98,21 +98,21 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --restore
 
 ---
 
-## 补丁做了什么（v2.40.0）
+## 补丁做了什么（v2.11.0）
 
-| 点 | 文件偏移 | RVA | 原字节 | 新字节 | 效果 |
-|---|---|---|---|---|---|
-| A | `0x22DDFC0` | `0x22DE9C0` | `49 3B 66 10` | `31 C0 C3 90` | `isAICodeLocationBlocked()` 恒返回 false |
-| B | `0x22DDA40` | `0x22DE440` | `49 3B 66 10` | `C3 90 90 90` | `markAICodeLocationBlocked()` 整函数 `ret` |
-| C | `0x22DD834` | `0x22DE234` | `E8 07 02 00 00` | `0F 1F 44 00 00` | `observeAICodeHTTPRejection` 不再调 mark |
-| D | `0x23BF2E3` | `0x23BFCE3` | `0F 85 B8 01 00 00` | `66 0F 1F 44 00 00` | onboarding 不再因 `checkFreeTierEligibility` 提前判不合格 |
+| 点 | 文件偏移 | 原字节 | 新字节 | 效果 |
+|---|---|---|---|---|
+| A | `0x236E660` | `49 3B 66 10` | `31 C0 C3 90` | `isAICodeLocationBlocked()` 恒返回 false |
+| B | `0x236E0E0` | `49 3B 66 10` | `C3 90 90 90` | `markAICodeLocationBlocked()` 整函数 `ret` |
+| C | `0x236DED4` | `E8 07 02 00 00` | `0F 1F 44 00 00` | `observeAICodeHTTPRejection` 不再调 mark |
+| D | `0x2460C43` | `0F 85 B8 01 00 00` | `66 0F 1F 44 00 00` | onboarding 不再因 `checkFreeTierEligibility` 提前判不合格 |
 
-共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`。
+共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`（2.11.0 未漂移）。
 
 ```
-原文件 sha256  9120f81fc34ad378eabe75d378384c25397c9d8c1a58cc0de1538afad9e49489
-补丁后 sha256  95cbf01d215c1de370787b42bd8f7c2ea9da23a653f04eda9aee6d389d1cf28a
-PE 校验和      0x0DBDCAA7 -> 0x0DBD7AC8
+原文件 sha256  2785daf651946782e1831d1ca6e4ad27ade7ce709c6a31a6cdfd430d3259f9e8
+补丁后 sha256  330bea584adb6a709911736db8fbd8a0fb1b36f87108d4f6c3bbc35effb2665d
+PE 校验和      0x0E44878D -> 0x0E4437AE
 ```
 
 旧版偏移与 sha256 见对应 changelog。
@@ -126,7 +126,7 @@ PE 校验和      0x0DBDCAA7 -> 0x0DBD7AC8
 1. **函数入口**：解析 PE 节表 → 扫 `0xFFFFFFF1` 魔数找到 pclntab → 读 `nfunc / textStart / funcnametab / pclntab` 字段 → 遍历 functab 还原全部函数名与入口偏移（v2.40.0 共 253,227 个函数）。
 2. **函数体内**：
    - A/B 用 Go 序言 `49 3B 66 10`。
-   - **标志位偏移不硬编码**：在 `markAICodeLocationBlocked` 体内扫 `C6 /0 (mod=10) disp32 imm8` 且 `imm8==1`（`mov byte [reg+disp32],1`），取唯一命中的 disp32；再拿它到 A 体内校验存在 `0F B6 /0 (mod=10) disp32`。字段 2.37 `0x189` → 2.39 `0x199` → 2.40 `0x1B9`，怎么漂都自洽。
+   - **标志位偏移不硬编码**：在 `markAICodeLocationBlocked` 体内扫 `C6 /0 (mod=10) disp32 imm8` 且 `imm8==1`（`mov byte [reg+disp32],1`），取唯一命中的 disp32；再拿它到 A 体内校验存在 `0F B6 /0 (mod=10) disp32`。字段 2.37 `0x189` → 2.39 `0x199` → 2.40/2.11 `0x1B9`，怎么漂都自洽。
    - C 扫 `E8 rel32` 且解析目标等于 B 入口、后续字节为 `31 C0 C9 C3`。
    - D 用**语义锚点**：先找 `ValidateAndOnboardAccount` 体内唯一一处 `call checkFreeTierEligibility`（旧版回退到 `call (*IneligibleTier).GetValidationUrl`），再取其后第一处 `48 85 C0 0F 85 rel32`。判定函数换名、jne 位移变化都不失效；锚点全废时兜底为整函数唯一一处 `48 85 C0 0F 85`。
 
@@ -137,14 +137,12 @@ PE 校验和      0x0DBDCAA7 -> 0x0DBD7AC8
 ## 日志里会看到什么
 
 ```
-Starting app (v2.40.0) with dynamic port…
+Starting app (v2.11.0) with dynamic port…
 Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hub …
 [AuthBootstrap] Loading Hub window URL: https://127.0.0.1:53566/
-[AutoUpdater] Up to date (2.40.0)
+[AutoUpdater] Up to date (2.11.0)
 [auth-status] rpc=get_auth_status valid=true
 ```
-
-`agy` 侧日志在 `%USERPROFILE%\.gemini\antigravity-cli\cli.log`，补丁后 `grep -c ineligible` 为 0。
 
 ---
 
@@ -159,4 +157,4 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 
 ## 环境
 
-Windows 10/11 x64 · Antigravity 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
+Windows 10/11 x64 · Antigravity 2.11.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
