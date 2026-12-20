@@ -10,6 +10,7 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 
 | 应用版本 | 二进制大小 | 状态 | 变更说明 |
 |---|---|---|---|
+| 2.42.0 | 251,691,160 B | 已验证 | [docs/CHANGELOG-antigravity-2.42.0.md](docs/CHANGELOG-antigravity-2.42.0.md) |
 | 2.11.0 | 239,346,328 B | 已验证 | [docs/CHANGELOG-antigravity-2.11.0.md](docs/CHANGELOG-antigravity-2.11.0.md) |
 | 2.40.0 | 230,495,896 B | 已验证 | [docs/CHANGELOG-antigravity-2.40.0.md](docs/CHANGELOG-antigravity-2.40.0.md) |
 | 2.39.0 | 223,221,400 B | 已验证 | [docs/CHANGELOG-antigravity-2.39.0.md](docs/CHANGELOG-antigravity-2.39.0.md) |
@@ -28,8 +29,9 @@ patch_agy.py                          # agy CLI（.gemini/bin/agy.exe）1 点：
 go_loc.py                             # PE 解析与 pclntab 还原（patch_win 的依赖）
 pe_dump.py                            # 可选：反汇编指定函数，升级后排查结构用
 USAGE.md                              # 完整使用说明（找路径、干跑、写入、回滚、报错对照）
-docs/CHANGELOG-antigravity-2.11.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
-docs/CHANGELOG-antigravity-2.40.0.md  # 上一版变更说明
+docs/CHANGELOG-antigravity-2.42.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-antigravity-2.11.0.md  # 更早版本
+docs/CHANGELOG-antigravity-2.40.0.md  # 更早版本
 docs/CHANGELOG-agy-cli-region.md      # agy CLI 补丁说明
 docs/CHANGELOG-antigravity-2.39.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.38.0.md  # 更早版本
@@ -98,21 +100,21 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --restore
 
 ---
 
-## 补丁做了什么（v2.11.0）
+## 补丁做了什么（v2.42.0）
 
 | 点 | 文件偏移 | 原字节 | 新字节 | 效果 |
 |---|---|---|---|---|
-| A | `0x236E660` | `49 3B 66 10` | `31 C0 C3 90` | `isAICodeLocationBlocked()` 恒返回 false |
-| B | `0x236E0E0` | `49 3B 66 10` | `C3 90 90 90` | `markAICodeLocationBlocked()` 整函数 `ret` |
-| C | `0x236DED4` | `E8 07 02 00 00` | `0F 1F 44 00 00` | `observeAICodeHTTPRejection` 不再调 mark |
-| D | `0x2460C43` | `0F 85 B8 01 00 00` | `66 0F 1F 44 00 00` | onboarding 不再因 `checkFreeTierEligibility` 提前判不合格 |
+| A | `0x242FB80` | `49 3B 66 10` | `31 C0 C3 90` | `isAICodeLocationBlocked()` 恒返回 false |
+| B | `0x242F600` | `49 3B 66 10` | `C3 90 90 90` | `markAICodeLocationBlocked()` 整函数 `ret` |
+| C | `0x242F3F4` | `E8 07 02 00 00` | `0F 1F 44 00 00` | `observeAICodeHTTPRejection` 不再调 mark |
+| D | `0x2535EE3` | `0F 85 CE 03 00 00` | `66 0F 1F 44 00 00` | onboarding 不再因 `checkFreeTierEligibility` 提前判不合格 |
 
-共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`（2.11.0 未漂移）。
+共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`（2.42.0 未漂移）。
 
 ```
-原文件 sha256  2785daf651946782e1831d1ca6e4ad27ade7ce709c6a31a6cdfd430d3259f9e8
-补丁后 sha256  330bea584adb6a709911736db8fbd8a0fb1b36f87108d4f6c3bbc35effb2665d
-PE 校验和      0x0E44878D -> 0x0E4437AE
+原文件 sha256  2d697d329d0653b2cc0252898e2bf59e877d977aa9e53e554c89f8a6dc91073c
+补丁后 sha256  1c3790915ab04345413280e80169e357b54734c94bc77e3faccf4158f78a22ff
+PE 校验和      0x0F0093A8 -> 0x0F012DC6
 ```
 
 旧版偏移与 sha256 见对应 changelog。
@@ -123,10 +125,10 @@ PE 校验和      0x0E44878D -> 0x0E4437AE
 
 偏移每次更新都会变，所以不写死偏移，分两层定位：
 
-1. **函数入口**：解析 PE 节表 → 扫 `0xFFFFFFF1` 魔数找到 pclntab → 读 `nfunc / textStart / funcnametab / pclntab` 字段 → 遍历 functab 还原全部函数名与入口偏移（v2.40.0 共 253,227 个函数）。
+1. **函数入口**：解析 PE 节表 → 扫 `0xFFFFFFF1` 魔数找到 pclntab → 读 `nfunc / textStart / funcnametab / pclntab` 字段 → 遍历 functab 还原全部函数名与入口偏移（v2.42.0 共 264,521 个函数项）。
 2. **函数体内**：
    - A/B 用 Go 序言 `49 3B 66 10`。
-   - **标志位偏移不硬编码**：在 `markAICodeLocationBlocked` 体内扫 `C6 /0 (mod=10) disp32 imm8` 且 `imm8==1`（`mov byte [reg+disp32],1`），取唯一命中的 disp32；再拿它到 A 体内校验存在 `0F B6 /0 (mod=10) disp32`。字段 2.37 `0x189` → 2.39 `0x199` → 2.40/2.11 `0x1B9`，怎么漂都自洽。
+   - **标志位偏移不硬编码**：在 `markAICodeLocationBlocked` 体内扫 `C6 /0 (mod=10) disp32 imm8` 且 `imm8==1`（`mov byte [reg+disp32],1`），取唯一命中的 disp32；再拿它到 A 体内校验存在 `0F B6 /0 (mod=10) disp32`。字段 2.37 `0x189` → 2.39 `0x199` → 2.40 `0x1B9`，怎么漂都自洽。
    - C 扫 `E8 rel32` 且解析目标等于 B 入口、后续字节为 `31 C0 C9 C3`。
    - D 用**语义锚点**：先找 `ValidateAndOnboardAccount` 体内唯一一处 `call checkFreeTierEligibility`（旧版回退到 `call (*IneligibleTier).GetValidationUrl`），再取其后第一处 `48 85 C0 0F 85 rel32`。判定函数换名、jne 位移变化都不失效；锚点全废时兜底为整函数唯一一处 `48 85 C0 0F 85`。
 
@@ -137,10 +139,10 @@ PE 校验和      0x0E44878D -> 0x0E4437AE
 ## 日志里会看到什么
 
 ```
-Starting app (v2.11.0) with dynamic port…
+Starting app (v2.42.0) with dynamic port…
 Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hub …
 [AuthBootstrap] Loading Hub window URL: https://127.0.0.1:53566/
-[AutoUpdater] Up to date (2.11.0)
+[AutoUpdater] Update for version 2.42.0 is not available (latest version: 2.42.0)
 [auth-status] rpc=get_auth_status valid=true
 ```
 
@@ -157,4 +159,4 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 
 ## 环境
 
-Windows 10/11 x64 · Antigravity 2.11.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
+Windows 10/11 x64 · Antigravity 2.42.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
