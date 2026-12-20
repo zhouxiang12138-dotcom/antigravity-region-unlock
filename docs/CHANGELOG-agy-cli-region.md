@@ -148,3 +148,43 @@ python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
   该请求仍会失败；补丁的作用是"一次资格判定不再锁死整个 CLI 与用量页"。
 - 账号验证（`403 Verify your account`）是另一条链路，与本补丁无关。
 - 与 `patch_win.py`（language_server 4 点）互不影响，两个都要打。
+
+---
+
+## 7. 2026-12-20 自动更新到 1.6.1（325,098,784 B）
+
+`%LOCALAPPDATA%\agy\bin\agy.exe` 于 12-20 16:01 被 `antigravity-cli-auto-updater` 整文件替换成
+**1.6.1 / 325,098,784 B**（旧 300 MB 版本被挪为 `agy.exe.1797753667272089300.old`），
+补丁丢失 → Orca 用量面板再次出现 `agy 返回 (退出码 1): ... not eligible for Antigravity`。
+`%USERPROFILE%\.gemini\bin\agy.exe` 仍是 300 MB 的已补丁旧版，未被动。
+
+新构建重新定位结果（脚本按锚串 xref 现算，无需改代码）：
+
+| 项 | 旧 1.5.x（300 MB） | 新 1.6.1（325 MB） |
+|---|---|---|
+| 锚字符串 `Account ineligible: %s` | file `0x57C3860` / VA `0x1457C4A60` | file `0x60A8872` / VA `0x1460A9E72` |
+| xref | file `0x3C4ADE7` | file `0x4043CC7` |
+| 跳转点 | file `0x3C4AD2E` | file `0x4043C0E` |
+| 原字节 | `0F 84 D0 01 00 00`（rel32 `0x1D0`） | `0F 84 D0 01 00 00`（rel32 同为 `0x1D0`） |
+| 新字节 | `E9 D1 01 00 00 90` | `E9 D1 01 00 00 90` |
+| 原文件 sha256 | `880c066f…` | `d198efc2f2b164e5f8662646967354df2ff73f7d36180ff4d5d9833a2190060b` |
+| 补丁后 sha256 | `85a60c2c…` | `905c3dad6a4dafd82a492affe3f24e29711b35ba235f3b6ea9271be6da0846ae` |
+| PE 校验和 | 重算 | `0x1360B338` 重算刷新 |
+
+写入时因同目录 `.orig` 属于旧 300 MB 构建，脚本按设计另存 `agy.exe.325098784.orig`。
+
+验证（出口 GB `172.239.124.223 loc=GB`）：
+
+```
+agy.exe --version   → 1.6.1
+agy.exe usage       →
+Gemini Models            Weekly Limit Remaining      100%   2026-12-27T10:23:59Z
+Gemini Models            Five Hour Limit Remaining   100%   2026-12-20T20:14:44Z
+Claude and GPT models    Weekly Limit Remaining       47%   2026-12-21T16:08:40Z
+Claude and GPT models    Five Hour Limit Remaining   100%
+agy.exe -p "reply with exactly: ok" → ok
+```
+
+同次 Orca 自身也更新到 1.4.316（H:/Codex/Orca/Orca.exe，12-20 17:50）；Orca 日志
+`agentModelCatalog.discovery` 对 codex（models 9）与 antigravity（models 8）探测均 Success，
+Codex 0.177.4 正常，Codex 侧无异常。
