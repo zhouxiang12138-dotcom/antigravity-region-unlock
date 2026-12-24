@@ -15,7 +15,7 @@ resources\bin\language_server.exe      ← 真身，负责登录、模型列表�
 
 当服务端对某个请求返回 `403 LOCATION_NOT_ELIGIBLE`（你这个地区不可用），`language_server.exe` 内部会做三件事：
 
-1. 把一个标志位（2.40.0 为 `[对象+0x1B9]`，2.39.0 为 `[对象+0x199]`，2.38.0 为 `[对象+0x189]`，偏移随版本漂移）置 1，表示"本机所在地区被封"；
+1. 把一个标志位（2.43.0 / 2.42.0 / 2.40.0 为 `[对象+0x1B9]`，2.39.0 为 `[对象+0x199]`，2.38.0 为 `[对象+0x189]`，偏移随版本漂移）置 1，表示"本机所在地区被封"；
 2. 这个标志一置，`isAICodeLocationBlocked()` 永远返回 true；
 3. 所有读这个标志的地方——模型列表、实验开关、配额面板、账号 onboarding——一起关停。
 
@@ -291,7 +291,7 @@ Claude and GPT models    Five Hour Limit Remaining  100%
 
 出现这张表 = Hub 用量页的 `agy reported (exit 1)` 已经消失，刷新即可看到配额。
 
-日志在 `%USERPROFILE%\.gemini\antigravity-cli\cli.log`，补丁后 `grep -c ineligible` 应为 0。
+然后回 Hub 刷新用量页。日志在 `%USERPROFILE%\.gemini\antigravity-cli\cli.log`，补丁后 `grep -c ineligible` 应为 0。
 
 ### 回滚
 
@@ -389,7 +389,6 @@ python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --restore
 
 :: 生效验证
 "%USERPROFILE%\.gemini\bin\agy.exe" -p "reply with exactly: ok"
-"%USERPROFILE%\.gemini\bin\agy.exe" usage
 ```
 
 命令执行顺序：**先 `language_server.exe`（4 点），再 `agy.exe`（1 点）**。两个文件分属不同更新通道，应用升级只影响前者，CLI 自更新只影响后者。
