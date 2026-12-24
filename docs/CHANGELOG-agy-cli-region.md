@@ -165,7 +165,7 @@ python patch_agy.py "%USERPROFILE%\.gemini\bin\agy.exe" --write
 | 锚字符串 `Account ineligible: %s` | file `0x57C3860` / VA `0x1457C4A60` | file `0x60A8872` / VA `0x1460A9E72` |
 | xref | file `0x3C4ADE7` | file `0x4043CC7` |
 | 跳转点 | file `0x3C4AD2E` | file `0x4043C0E` |
-| 原字节 | `0F 84 D0 01 00 00`（rel32 `0x1D0`） | `0F 84 D0 01 00 00`（rel32 同为 `0x1D0`） |
+| 原字节 | `0F 84 D0 01 00 00` | `0F 84 D0 01 00 00`（rel32 同为 `0x1D0`） |
 | 新字节 | `E9 D1 01 00 00 90` | `E9 D1 01 00 00 90` |
 | 原文件 sha256 | `880c066f…` | `d198efc2f2b164e5f8662646967354df2ff73f7d36180ff4d5d9833a2190060b` |
 | 补丁后 sha256 | `85a60c2c…` | `905c3dad6a4dafd82a492affe3f24e29711b35ba235f3b6ea9271be6da0846ae` |
@@ -182,9 +182,49 @@ Gemini Models            Weekly Limit Remaining      100%   2026-12-27T10:23:59Z
 Gemini Models            Five Hour Limit Remaining   100%   2026-12-20T20:14:44Z
 Claude and GPT models    Weekly Limit Remaining       47%   2026-12-21T16:08:40Z
 Claude and GPT models    Five Hour Limit Remaining   100%
-agy.exe -p "reply with exactly: ok" → ok
 ```
 
 同次 Orca 自身也更新到 1.4.316（H:/Codex/Orca/Orca.exe，12-20 17:50）；Orca 日志
 `agentModelCatalog.discovery` 对 codex（models 9）与 antigravity（models 8）探测均 Success，
 Codex 0.177.4 正常，Codex 侧无异常。
+
+---
+
+## 8. 2026-12-24 自动更新到 1.6.3（333,421,112 B）
+
+`%LOCALAPPDATA%\agy\bin\agy.exe` 于 12-24 10:35 被 `antigravity-cli-auto-updater` 整文件替换成
+**1.6.3 / 333,421,112 B**（旧 325 MB 版本被挪为 `agy.exe.1798079707301110400.old`），补丁丢失 →
+Orca 用量面板再次报 `无法获取 Antigravity 用量。agy 返回（退出码 1）：Eligibility check failed ...`。
+
+新构建重新定位（脚本按锚串 xref 现算，未改代码）：
+
+| 项 | 旧 1.6.1（325 MB） | 新 1.6.3（333 MB） |
+|---|---|---|
+| 锚字符串 `Account ineligible: %s` | file `0x60A8872` / VA `0x1460A9E72` | file `0x625F374` / VA `0x14625FF74` |
+| xref | file `0x4043CC7` | file `0x40CBF27` |
+| 跳转点 | file `0x4043C0E` | file `0x40CBE6E` |
+| 原字节 | `0F 84 D0 01 00 00`（rel32 `0x1D0`） | `0F 84 D0 01 00 00`（rel32 `0x1D0`） |
+| 新字节 | `E9 D1 01 00 00 90` | `E9 D1 01 00 00 90` |
+| 原文件 sha256 | `d198efc2…` | `9f3b942adc734bc916ee36238b067e23db4aa74da8e444358c0ce131b5e85a48` |
+| 补丁后 sha256 | `905c3dad…` | `6d425c7e9d3ab3bab4d2afc1ab6505bccdcbf4979209dc6d7e0bf9a63f17d153` |
+| PE 校验和 | `0x1360B338` | `0x13E07B3E` 重算刷新 |
+
+写入时因同目录 `.orig` 属于旧构建，脚本自动另存 `agy.exe.333421112.orig`。
+
+验证（出口 SG `172.105.122.142 loc=SG`）：
+
+```
+agy.exe --version → 1.6.3
+agy.exe usage     →
+Gemini Models            Weekly Limit Remaining      85%   2026-12-27T10:23:59Z
+Gemini Models            Five Hour Limit Remaining   100%  2026-12-24T07:35:21Z
+Claude and GPT models    Weekly Limit Remaining      100%
+Claude and GPT models    Five Hour Limit Remaining   100%
+agy.exe -p "reply with exactly: ok" → ok
+```
+
+同日 Codex 侧：Codex 桌面版 10:31 更新到 0.180.0-alpha.5.1（`%LOCALAPPDATA%\OpenAI\Codex\bin\d4f3af0af09861c7\`），
+PATH 上 Orca 使用的 `%USERPROFILE%\.local\bin\codex.exe` 仍为 0.179.0-alpha.5.1（12-20），实测
+`account/rateLimits/read` 返回 `primary.usedPercent=12`（5h）/ `secondary.usedPercent=63`（周）/ `planType=team`。
+Orca 10:39:27 那次 `codex app-server session stopped` 发生在 10:39:35 自更新安装 1.4.321 之前 8 秒，属更新重启打断；
+10:40:08 Orca 已重启到 1.4.321，重启后尚未触发新的探活。
