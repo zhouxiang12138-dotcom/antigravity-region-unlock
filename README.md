@@ -10,6 +10,7 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 
 | 应用版本 | 二进制大小 | 状态 | 变更说明 |
 |---|---|---|---|
+| 2.43.1 | 256,059,616 B | 已验证 | [docs/CHANGELOG-antigravity-2.43.1.md](docs/CHANGELOG-antigravity-2.43.1.md) |
 | 2.43.0 | 256,059,136 B | 已验证 | [docs/CHANGELOG-antigravity-2.43.0.md](docs/CHANGELOG-antigravity-2.43.0.md) |
 | 2.42.0 | 251,691,160 B | 已验证 | [docs/CHANGELOG-antigravity-2.42.0.md](docs/CHANGELOG-antigravity-2.42.0.md) |
 | 2.11.0 | 239,346,328 B | 已验证 | [docs/CHANGELOG-antigravity-2.11.0.md](docs/CHANGELOG-antigravity-2.11.0.md) |
@@ -30,7 +31,8 @@ patch_agy.py                          # agy CLI（.gemini/bin/agy.exe）1 点：
 go_loc.py                             # PE 解析与 pclntab 还原（patch_win 的依赖）
 pe_dump.py                            # 可选：反汇编指定函数，升级后排查结构用
 USAGE.md                              # 完整使用说明（找路径、干跑、写入、回滚、报错对照）
-docs/CHANGELOG-antigravity-2.43.0.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-antigravity-2.43.1.md  # 最新变更说明（结构差异、补丁表、验证记录）
+docs/CHANGELOG-antigravity-2.43.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.42.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.11.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.40.0.md  # 更早版本
@@ -102,7 +104,7 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --restore
 
 ---
 
-## 补丁做了什么（v2.43.0）
+## 补丁做了什么（v2.43.1）
 
 | 点 | 文件偏移 | 原字节 | 新字节 | 效果 |
 |---|---|---|---|---|
@@ -111,12 +113,12 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --restore
 | C | `0x24774D4` | `E8 07 02 00 00` | `0F 1F 44 00 00` | `observeAICodeHTTPRejection` 不再调 mark |
 | D | `0x2588F83` | `0F 85 CE 03 00 00` | `66 0F 1F 44 00 00` | onboarding 不再因 `checkFreeTierEligibility` 提前判不合格 |
 
-共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`（2.43.0 未漂移）。
+共 19 个指令字节（文件级差异 17 字节，含 PE 校验和字段 2 字节）。标志位 `[obj+0x1B9]`（2.43.1 / 2.43.0 未漂移，四点偏移与 2.43.0 相同）。
 
 ```
-原文件 sha256  549edf224263ae64d0fda3c66f7d27357f207b6260d9d6e023fc3400e584f3d8
-补丁后 sha256  2e79c0f5105c407ae49dfc5dbe82c8e77038333ffbcbac71ddfd46f1c5bea9db
-PE 校验和      0x0F43C685 -> 0x0F4360A4
+原文件 sha256  4983d9bda866057ad119e6635f268eeb1f0a6fa26d7155a703d3ca7b58152674
+补丁后 sha256  7706507475f2d3dc991a9d4442e8f70611b2815b94f0d88008ed7b8d133e96be
+PE 校验和      0x0F43E4B0 -> 0x0F437ECF
 ```
 
 旧版偏移与 sha256 见对应 changelog。
@@ -127,7 +129,7 @@ PE 校验和      0x0F43C685 -> 0x0F4360A4
 
 偏移每次更新都会变，所以不写死偏移，分两层定位：
 
-1. **函数入口**：解析 PE 节表 → 扫 `0xFFFFFFF1` 魔数找到 pclntab → 读 `nfunc / textStart / funcnametab / pclntab` 字段 → 遍历 functab 还原全部函数名与入口偏移（v2.43.0 共 268,619 个函数项）。
+1. **函数入口**：解析 PE 节表 → 扫 `0xFFFFFFF1` 魔数找到 pclntab → 读 `nfunc / textStart / funcnametab / pclntab` 字段 → 遍历 functab 还原全部函数名与入口偏移（v2.43.1 共 268,619 个函数项）。
 2. **函数体内**：
    - A/B 用 Go 序言 `49 3B 66 10`。
    - **标志位偏移不硬编码**：在 `markAICodeLocationBlocked` 体内扫 `C6 /0 (mod=10) disp32 imm8` 且 `imm8==1`（`mov byte [reg+disp32],1`），取唯一命中的 disp32；再拿它到 A 体内校验存在 `0F B6 /0 (mod=10) disp32`。字段 2.37 `0x189` → 2.39 `0x199` → 2.40 `0x1B9`，怎么漂都自洽。
@@ -141,10 +143,10 @@ PE 校验和      0x0F43C685 -> 0x0F4360A4
 ## 日志里会看到什么
 
 ```
-Starting app (v2.43.0) with dynamic port…
+Starting app (v2.43.1) with dynamic port…
 Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hub …
 [AuthBootstrap] Loading Hub window URL: https://127.0.0.1:53566/
-[AutoUpdater] Update for version 2.43.0 is not available (latest version: 2.43.0)
+[AutoUpdater] Update for version 2.43.1 is not available (latest version: 2.43.1)
 [auth-status] rpc=get_auth_status valid=true
 ```
 
@@ -161,4 +163,4 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 
 ## 环境
 
-Windows 10/11 x64 · Antigravity 2.43.0 / 2.42.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
+Windows 10/11 x64 · Antigravity 2.43.1 / 2.43.0 / 2.42.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
