@@ -1,6 +1,6 @@
 # Antigravity Region Unlock
 
-Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服务端 `HTTP 403 LOCATION_NOT_ELIGIBLE` 后，会把当前 location 永久标记为 blocked，并在进程内关掉模型列表、实验开关、配额面板与账号 onboarding。本仓库提供可复用的定位脚本，把这个**客户端自锁**拆掉。
+Antigravity（Electron 壳 + Go 编写的 `language_server`）在收到服务端 `HTTP 403 LOCATION_NOT_ELIGIBLE` 后，会把当前 location 永久标记为 blocked，并在进程内关掉模型列表、实验开关、配额面板与账号 onboarding。本仓库提供可复用的定位脚本，把这个**客户端自锁**拆掉。
 
 只改客户端分支，不改请求体、不改网络层、不注入进程。
 
@@ -28,6 +28,7 @@ Antigravity（Electron 壳 + Go 编写的 `language_server.exe`）在收到服�
 ```
 patch_win.py                          # 主脚本：language_server.exe 4 点（定位 + 写入 + 回滚 + PE 校验和）
 patch_agy.py                          # agy CLI（.gemini/bin/agy.exe）1 点：跳过 loadCodeAssist 资格判定
+patch_linux.py                        # Linux / 麒麟版：ELF 二进制（language_server 4 点 + agy 1 点），纯标准库
 go_loc.py                             # PE 解析与 pclntab 还原（patch_win 的依赖）
 pe_dump.py                            # 可选：反汇编指定函数，升级后排查结构用
 USAGE.md                              # 完整使用说明（找路径、干跑、写入、回滚、报错对照）
@@ -104,6 +105,37 @@ python patch_win.py "<...>/resources/bin/language_server.exe" --restore
 
 ---
 
+## Linux（CachyOS / 银河麒麟 Kylin / Arch / Ubuntu 等发行版）
+
+`patch_linux.py` 处理 Linux 发行包（tar.gz / deb 解包）里的 **ELF x86-64** 二进制，逻辑与
+Windows 版完全一致（同一套 Go pclntab 定位），ELF 无需重算校验和，纯 Python 标准库：
+
+```bash
+# 0) 退出 Antigravity（写正在运行的二进制会报 Text file busy）
+pkill -f "antigravity|language_server" || true
+
+# 1) 探测本机安装路径
+python3 patch_linux.py --find
+
+# 2) 干跑定位（不改文件）
+python3 patch_linux.py <安装目录>/resources/bin/language_server
+
+# 3) 写入（自动备份 language_server.orig；/opt 等系统目录需 sudo）
+sudo python3 patch_linux.py <安装目录>/resources/bin/language_server --write
+
+# 4) agy CLI（Linux 上一般在 ~/.gemini/bin/agy；以 `which agy` 为准）
+python3 patch_linux.py ~/.gemini/bin/agy --write
+
+# 回滚
+python3 patch_linux.py <路径> --restore
+```
+
+常见安装位置：`/opt/antigravity/`、`/usr/share/antigravity/`、`~/antigravity/`（tar.gz 解压目录）、
+`~/Downloads/Antigravity-*/`；数据目录 `~/.config/Antigravity/`。
+ELF 上的偏移同样现算，不依赖 Windows 表里的数值；脚本同时支持 PE 输入（可在 Windows 上交叉验证）。
+
+---
+
 ## 补丁做了什么（v2.43.1）
 
 | 点 | 文件偏移 | 原字节 | 新字节 | 效果 |
@@ -163,4 +195,4 @@ Spawning: …\resources\bin\language_server.exe --standalone --subclient_type hu
 
 ## 环境
 
-Windows 10/11 x64 · Antigravity 2.43.1 / 2.43.0 / 2.42.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
+Windows 10/11 x64 与 Linux x64（CachyOS / 银河麒麟 Kylin / Arch / Ubuntu，ELF 或 PE32+）· Antigravity 2.43.1 / 2.43.0 / 2.42.0 / 2.40.0 / 2.39.0 / 2.38.0 / 2.37.0 · Go 构建的 `language_server.exe`（PE32+，ImageBase `0x140000000`，`.text` RVA `0x1000` / 文件偏移 `0x600`）。
