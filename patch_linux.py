@@ -70,7 +70,8 @@ class Container:
         self.data = bytearray(self.path.read_bytes())
         self.loads = []    # (vaddr, file_off, size)
         self.execs = []    # (file_off_start, file_off_end, vaddr_start) 可执行区间
-        head = bytes(self.data[:2])
+        self.elf_text_addr = None
+        head = bytes(self.data[:4])
         if head == b"MZ":
             self._pe()
         elif head == b"\x7fELF":
@@ -99,6 +100,22 @@ class Container:
                 self.loads.append((pva, poff, pfsz))
                 if flags & 0x1:     # PF_X
                     self.execs.append((poff, poff + pfsz, pva))
+        # 解析节头取 .text 节地址（pclntab 的 textStart 在 ELF PIE 上为 0，需靠 .text 对齐）
+        shoff = struct.unpack_from("<Q", d, 0x28)[0]
+        shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x3A)
+        if shoff and shnum and shoff + shnum * shentsize <= len(d):
+            stro = shoff + shstrndx * shentsize
+            if stro + 0x20 <= len(d):
+                shstr_off = struct.unpack_from("<Q", d, stro + 0x18)[0]
+                for i in range(shnum):
+                    o = shoff + i * shentsize
+                    noff = struct.unpack_from("<I", d, o)[0]
+                    end = d.find(b"\x00", shstr_off + noff)
+                    if end < 0:
+                        continue
+                    if bytes(d[shstr_off + noff:end]) == b".text":
+                        self.elf_text_addr = struct.unpack_from("<Q", d, o + 0x10)[0]
+                        break
 
     def _pe(self):
         d = self.data
@@ -289,6 +306,22 @@ def locate_ls(b):
 
     a_eo = find1(LS_A)
     b_eo = find1(LS_B)
+
+    # ELF PIE：pclntab 里 textStart 常为 0，而 runtime.text 不在 .text 节最开头
+    # （前面是 glibc 的 _start 桩，本版 0x80 字节）。用 A/B 两个函数的 Go 序言自动对齐真实基准。
+    if not h["textStart"] and b.elf_text_addr is not None:
+        sec = b.elf_text_addr
+        for delta in range(0, 0x4000):
+            off = b.v2o(sec + delta + a_eo)
+            if off is None or off + 4 > len(d):
+                continue
+            if bytes(d[off:off + 4]) not in (OLD_PROLOG, NEW_A):
+                continue
+            offb = b.v2o(sec + delta + b_eo)
+            if offb is not None and bytes(d[offb:offb + 4]) in (OLD_PROLOG, NEW_B):
+                text_start = sec + delta
+                break
+
     a_s, a_e = body_range(b, eos, text_start, a_eo)
     b_s, b_e = body_range(b, eos, text_start, b_eo)
 

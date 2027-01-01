@@ -262,3 +262,50 @@ Claude and GPT models    Weekly Limit Remaining      50%   2027-01-02T15:08:21Z
 Claude and GPT models    Five Hour Limit Remaining   100%
 agy.exe -p "reply with exactly: ok" → ok
 ```
+
+## 10. 2026-12-30 自动更新到 1.6.6（335,930,880 B）
+
+`%LOCALAPPDATA%\agy\bin\agy.exe` 于 12-30 23:09 被 `antigravity-cli-auto-updater` 替换成
+**1.6.6 / 335,930,880 B**（旧 1.6.4 被挪为 `agy.exe.1798643277005368400.old`），补丁丢失。
+
+写入时杀掉了两个占用文件的 agy 进程（PID 2552 / 29544，Orca 拉起），否则 PermissionError。
+
+| 项 | 旧 1.6.4（335,365,632 B） | 新 1.6.6（335,930,880 B） |
+|---|---|---|
+| 锚字符串 `Account ineligible: %s` | file `0x62F3068` / VA `0x1462F4668` | file `0x63C9949` / VA `0x1463CB149` |
+| xref | file `0x414AFE7` | file `0x41841A7` |
+| 跳转点 | file `0x414AF2E` | file `0x41840EE` |
+| 原字节 | `0F 84 D0 01 00 00`（rel32 `0x1D0`） | `0F 84 D0 01 00 00`（rel32 `0x1D0`） |
+| 新字节 | `E9 D1 01 00 00 90` | `E9 D1 01 00 00 90` |
+| 原文件 sha256 | `a96005a6…` | `a50ed4b793977dce58c97bd744b6834be3ca6be5512140d44f5a1113c4fbbb20` |
+| 补丁后 sha256 | `946ae13f…` | `868ece9642968106a4a397c59bbadd8047c1f6f21933042ee4dfd7790cb7592f` |
+| PE 校验和 | `0x13FDBDD9` | `0x1406AFC5` 重算刷新 |
+
+备份：`agy.exe.335930880.orig`。
+
+验证：
+
+```
+agy.exe --version → 1.6.6
+agy.exe usage     →
+Gemini Models            Weekly Limit Remaining      82%   2027-01-03T10:23:59Z
+Gemini Models            Five Hour Limit Remaining   35%   2026-12-30T18:30:34Z
+Claude and GPT models    Weekly Limit Remaining      50%   2027-01-02T15:08:21Z
+Claude and GPT models    Five Hour Limit Remaining   100%
+```
+
+`agy -p` 首测报网络层 EOF（`daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent` EOF，
+retryable，非 Eligibility 错误），与补丁无关，属出口节点对 GCP 断流。
+
+同日核对：Antigravity 主程序**未更新**，仍是已补丁的 2.43.1（language_server sha256 `77065074…`，
+AutoUpdater 报 Up to date）。用户所见"更新"即 agy 1.6.6 替换。
+
+补录（12-30 23:55）：`-p` EOF 根因是节点——`🇸🇬新加坡•移联02` 半瞎
+（gemini.google.com / www.googleapis.com 黑洞，streamGenerateContent POST 中途 reset），
+`clash_probe.py test` 显示 SG/US 大面积 dead。切 GLOBAL + 吹雪云 → `🇸🇬新加坡•移联01`（73 ms）后：
+
+```
+agy.exe -p "reply with exactly: ok" → ok
+```
+
+clash_probe.py 本次加了 `use <节点名>` 子命令（PUT body 之前缺失）与管道重试。

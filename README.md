@@ -37,7 +37,8 @@ docs/CHANGELOG-antigravity-2.43.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.42.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.11.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.40.0.md  # 更早版本
-docs/CHANGELOG-agy-cli-region.md      # agy CLI 补丁说明
+docs/CHANGELOG-agy-cli-region.md      # agy CLI 补丁说明（Windows）
+docs/linux-agy-cli.md                 # Linux：agy CLI 1.6.7 安装 / 补丁落点 / AGY_UNIFIED_LOGIN 登录坑 / 验证
 docs/CHANGELOG-antigravity-2.39.0.md  # 更早版本
 docs/CHANGELOG-antigravity-2.38.0.md  # 更早版本
 ```
@@ -123,8 +124,8 @@ python3 patch_linux.py <安装目录>/resources/bin/language_server
 # 3) 写入（自动备份 language_server.orig；/opt 等系统目录需 sudo）
 sudo python3 patch_linux.py <安装目录>/resources/bin/language_server --write
 
-# 4) agy CLI（Linux 上一般在 ~/.gemini/bin/agy；以 `which agy` 为准）
-python3 patch_linux.py ~/.gemini/bin/agy --write
+# 4) agy CLI（官方安装器默认装到 ~/.local/bin/agy；以 `which agy` 为准）
+python3 patch_linux.py ~/.local/bin/agy --write
 
 # 回滚
 python3 patch_linux.py <路径> --restore
@@ -133,6 +134,27 @@ python3 patch_linux.py <路径> --restore
 常见安装位置：`/opt/antigravity/`、`/usr/share/antigravity/`、`~/antigravity/`（tar.gz 解压目录）、
 `~/Downloads/Antigravity-*/`；数据目录 `~/.config/Antigravity/`。
 ELF 上的偏移同样现算，不依赖 Windows 表里的数值；脚本同时支持 PE 输入（可在 Windows 上交叉验证）。
+
+### Linux 上的 agy CLI 与登录（1.6.7 实测）
+
+官方 CLI 安装：`curl -fsSL https://antigravity.google/cli/install.sh | bash`（装到 `~/.local/bin/agy`）。
+打补丁后**首次登录要关掉 unified login**，否则 `agy login` 走另一条新流程、仍会被资格检查拦下：
+
+```bash
+# 1 点补丁（锚字符串 Account ineligible: %s 的唯一 xref → 0F 84 → E9 rel+1 90）
+python3 patch_linux.py ~/.local/bin/agy --write
+
+# 登录：切回旧 OAuth 流程（AGY_UNIFIED_LOGIN 默认开；无浏览器可加 --no-browser 贴授权码）
+AGY_UNIFIED_LOGIN=0 agy login
+
+# 验证（之后不用再带 AGY_UNIFIED_LOGIN）
+agy usage                              # 配额表
+agy -p "reply with exactly: ok"        # -> ok
+```
+
+登录态存在桌面 keyring（KWallet / Secret Service）；之后直接启动 Antigravity 桌面 App，`language_server`
+会复用这份凭据、跳过 `plan_discovery_consumer` 全新登录。防自更新：`export AGY_CLI_DISABLE_AUTO_UPDATE=1`。
+完整落点偏移 / sha256 / 流程对比（unified vs legacy）见 [docs/linux-agy-cli.md](docs/linux-agy-cli.md)。
 
 ---
 
